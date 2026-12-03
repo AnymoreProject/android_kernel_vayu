@@ -27,6 +27,7 @@
 #include <linux/bootmem.h>
 #include <linux/task_work.h>
 #include <linux/sched/task.h>
+#include <linux/spinlock.h>
 #ifdef CONFIG_KSU_SUSFS
 #include <linux/susfs_def.h>
 #endif // #ifdef CONFIG_KSU_SUSFS
@@ -73,6 +74,7 @@ __setup("mphash_entries=", set_mphash_entries);
 static u64 event;
 static DEFINE_IDA(mnt_id_ida);
 static DEFINE_IDA(mnt_group_ida);
+static DEFINE_SPINLOCK(mnt_id_lock);
 
 static struct hlist_head *mount_hashtable __read_mostly;
 static struct hlist_head *mountpoint_hashtable __read_mostly;
@@ -121,10 +123,11 @@ static int mnt_alloc_id(struct mount *mnt)
 static void mnt_free_id(struct mount *mnt)
 {
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-    if (unlikely(mnt->mnt.mnt_flags & VFSMOUNT_MNT_FLA>
+    if (unlikely(mnt->mnt.mnt_flags & VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT))
         return;
 
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+
 	ida_free(&mnt_id_ida, mnt->mnt_id);
 }
 
@@ -133,19 +136,14 @@ static void mnt_free_id(struct mount *mnt)
  */
 static int mnt_alloc_group_id(struct mount *mnt)
 {
+int res;
+	unsigned int min = 1;
+
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-       if (susfs_is_current_ksu_domain()) {
-               do {
-                       if (!ida_pre_get(&mnt_group_ida>
-                               return -ENOMEM;
-                       res = ida_get_new_above(&mnt_gr>
-                                               DEFAULT>
-                                               &mnt->m>
-               } while (res == -EAGAIN);
-               return res;
-       }
+if (susfs_is_current_ksu_domain())
+		min = DEFAULT_KSU_MNT_GROUP_ID;
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-	int res = ida_alloc_min(&mnt_group_ida, 1, GFP_KERNEL);
+	res = ida_alloc_min(&mnt_group_ida, min, GFP_KERNEL);
 
 	if (res < 0)
 		return res;

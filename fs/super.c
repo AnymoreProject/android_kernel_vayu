@@ -964,6 +964,7 @@ void emergency_remount(void)
 }
 
 static DEFINE_IDA(unnamed_dev_ida);
+static DEFINE_SPINLOCK(unnamed_dev_lock);
 
 /**
  * get_anon_bdev - Allocate a block device for filesystems which don't have one.
@@ -979,32 +980,33 @@ static DEFINE_IDA(unnamed_dev_ida);
 int get_anon_bdev(dev_t *p)
 {
 	int dev;
+	int error;
 
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-       if (static_branch_unlikely(&susfs_is_sdcard_and>
-               if (susfs_is_current_ksu_domain()) {
+	if (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted)) {
+		if (susfs_is_current_ksu_domain()) {
 retry_susfs:
-                       if (ida_pre_get(&unnamed_dev_id>
-                               return -ENOMEM;
-                       spin_lock(&unnamed_dev_lock);
-                       error = ida_get_new_above(&unna>
-                                                 DEFAU>
-                       spin_unlock(&unnamed_dev_lock);
-                       if (error == -EAGAIN)
-                               goto retry_susfs;
-                       else if (error)
-                               return -EAGAIN;
+			if (ida_pre_get(&unnamed_dev_ida, GFP_ATOMIC) == 0)
+				return -ENOMEM;
+			spin_lock(&unnamed_dev_lock);
+			error = ida_get_new_above(&unnamed_dev_ida,
+						  DEFAULT_KSU_MNT_MINOR_DEV, &dev);
+			spin_unlock(&unnamed_dev_lock);
+			if (error == -EAGAIN)
+				goto retry_susfs;
+			else if (error)
+				return -EAGAIN;
 
-                       if (dev >= (1 << MINORBITS)) {
-                               spin_lock(&unnamed_dev_>
-                               ida_remove(&unnamed_dev>
-                               spin_unlock(&unnamed_de>
-                               return -EMFILE;
-                       }
-                       *p = MKDEV(0, dev & MINORMASK);
-                       return 0;
-               }
-       }
+			if (dev >= (1 << MINORBITS)) {
+				spin_lock(&unnamed_dev_lock);
+				ida_remove(&unnamed_dev_ida, dev);
+				spin_unlock(&unnamed_dev_lock);
+				return -EMFILE;
+			}
+			*p = MKDEV(0, dev & MINORMASK);
+			return 0;
+		}
+	}
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 
 	/*
