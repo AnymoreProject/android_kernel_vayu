@@ -829,17 +829,9 @@ static void smap_gather_stats(struct vm_area_struct *vma,
 	};
 
 #ifdef CONFIG_KSU_SUSFS_SUS_MAP
-	if (vma->vm_file && SUSFS_IS_INODE_SUS_MAP(file_inode(vma->vm_file))) {
-		if (!rollup_mode) {
-			m_cache_vma(m, vma);
-			return 0;
-		}
-		if (!last_vma) {
-			m_cache_vma(m, vma);
-			return SEQ_SKIP;
-		}
+if (vma->vm_file &&
+	    SUSFS_IS_INODE_SUS_MAP(file_inode(vma->vm_file)))
 		goto skip_sus_map_walk;
-	}
 #endif
 
 	smaps_walk.private = mss;
