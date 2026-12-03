@@ -36,8 +36,16 @@
 #include <linux/fsnotify.h>
 #include <linux/lockdep.h>
 #include <linux/user_namespace.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#include <linux/jump_label.h>
+#endif // #ifdef CONFIG_KSU_SUSFS
 #include "internal.h"
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+extern bool susfs_is_current_ksu_domain(void);
+extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 
 static LIST_HEAD(super_blocks);
 static DEFINE_SPINLOCK(sb_lock);
@@ -971,6 +979,33 @@ static DEFINE_IDA(unnamed_dev_ida);
 int get_anon_bdev(dev_t *p)
 {
 	int dev;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+       if (static_branch_unlikely(&susfs_is_sdcard_and>
+               if (susfs_is_current_ksu_domain()) {
+retry_susfs:
+                       if (ida_pre_get(&unnamed_dev_id>
+                               return -ENOMEM;
+                       spin_lock(&unnamed_dev_lock);
+                       error = ida_get_new_above(&unna>
+                                                 DEFAU>
+                       spin_unlock(&unnamed_dev_lock);
+                       if (error == -EAGAIN)
+                               goto retry_susfs;
+                       else if (error)
+                               return -EAGAIN;
+
+                       if (dev >= (1 << MINORBITS)) {
+                               spin_lock(&unnamed_dev_>
+                               ida_remove(&unnamed_dev>
+                               spin_unlock(&unnamed_de>
+                               return -EMFILE;
+                       }
+                       *p = MKDEV(0, dev & MINORMASK);
+                       return 0;
+               }
+       }
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 
 	/*
 	 * Many userspace utilities consider an FSID of 0 invalid.
